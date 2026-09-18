@@ -15,68 +15,88 @@ namespace compiler {
 
 namespace {
 
+struct MapEntry {
+  std::string unique_name;
+  bool from_current_block = false;
+};
+
+using VariableMap = std::map<std::string, MapEntry>;
+
 class VarResolver {
  public:
   Program resolve(const Program& program) {
-    std::vector<BlockItem> body;
-    for (const BlockItem& item : program.func.body.body) {
-      body.push_back(resolve_block_item(item));
-    }
-    return Program{Function{program.func.name, Block{std::move(body)}}};
+    VariableMap variable_map;
+    Block body = resolve_block(program.func.body, variable_map);
+    return Program{Function{program.func.name, std::move(body)}};
   }
 
  private:
-  std::map<std::string, std::string> variable_map_;
+  Block resolve_block(const Block& block, VariableMap& variable_map) {
+    std::vector<BlockItem> body;
+    for (const BlockItem& item : block.body) {
+      body.push_back(resolve_block_item(item, variable_map));
+    }
+    return Block{std::move(body)};
+  }
 
-  BlockItem resolve_block_item(const BlockItem& item) {
+  BlockItem resolve_block_item(const BlockItem& item, VariableMap& variable_map) {
     return std::visit(
         Overloaded{
             [&](const Declaration& d) -> BlockItem {
-              return resolve_declaration(d);
+              return resolve_declaration(d, variable_map);
             },
-            [&](const Stmt& s) -> BlockItem { return resolve_statement(s); },
+            [&](const Stmt& s) -> BlockItem {
+              return resolve_statement(s, variable_map);
+            },
         },
         item);
   }
 
-  Declaration resolve_declaration(const Declaration& decl) {
-    if (variable_map_.count(decl.name) != 0) {
+  Declaration resolve_declaration(const Declaration& decl,
+                                  VariableMap& variable_map) {
+    auto it = variable_map.find(decl.name);
+    if (it != variable_map.end() && it->second.from_current_block) {
       throw CompileError("duplicate declaration of variable: " + decl.name);
     }
     std::string unique_name = make_unique_name(decl.name);
-    variable_map_.emplace(decl.name, unique_name);
+    variable_map[decl.name] = MapEntry{unique_name, true};
     std::optional<Exp> init;
     if (decl.init) {
-      init = resolve_exp(*decl.init);
+      init = resolve_exp(*decl.init, variable_map);
     }
     return Declaration{unique_name, std::move(init)};
   }
 
-  Stmt resolve_statement(const Stmt& stmt) {
+  Stmt resolve_statement(const Stmt& stmt, VariableMap& variable_map) {
     return std::visit(
         Overloaded{
             [&](const Return& r) -> Stmt {
-              return Return{resolve_exp(r.exp)};
+              return Return{resolve_exp(r.exp, variable_map)};
             },
             [&](const Expression& e) -> Stmt {
-              return Expression{resolve_exp(e.exp)};
+              return Expression{resolve_exp(e.exp, variable_map)};
             },
             [&](const Null&) -> Stmt { return Null{}; },
             [&](const Goto& g) -> Stmt { return Goto{g.name}; },
             [&](const std::unique_ptr<Labeled>& l) -> Stmt {
-              return Stmt{std::make_unique<Labeled>(
-                  Labeled{l->name, resolve_statement(l->statement)})};
+              return Stmt{std::make_unique<Labeled>(Labeled{
+                  l->name, resolve_statement(l->statement, variable_map)})};
             },
-            [&](const std::unique_ptr<Compound>&) -> Stmt {
-              throw CompileError(
-                  "compound statements not yet supported by validate");
+            [&](const std::unique_ptr<Compound>& c) -> Stmt {
+              VariableMap inner_map = variable_map;
+              for (auto& entry : inner_map) {
+                entry.second.from_current_block = false;
+              }
+              Block block = resolve_block(c->block, inner_map);
+              return Stmt{
+                  std::make_unique<Compound>(Compound{std::move(block)})};
             },
             [&](const std::unique_ptr<If>& i) -> Stmt {
-              Exp condition = resolve_exp(i->condition);
-              Stmt then = resolve_statement(i->then);
+              Exp condition = resolve_exp(i->condition, variable_map);
+              Stmt then = resolve_statement(i->then, variable_map);
               std::optional<Stmt> else_stmt;
               if (i->else_) {
-                else_stmt = resolve_statement(*i->else_);
+                else_stmt = resolve_statement(*i->else_, variable_map);
               }
               return Stmt{std::make_unique<If>(If{std::move(condition),
                                                   std::move(then),
@@ -86,42 +106,44 @@ class VarResolver {
         stmt);
   }
 
-  Exp resolve_exp(const Exp& exp) {
+  Exp resolve_exp(const Exp& exp, VariableMap& variable_map) {
     return std::visit(
         Overloaded{
             [&](const Constant& c) -> Exp { return c; },
             [&](const Var& v) -> Exp {
-              auto it = variable_map_.find(v.name);
-              if (it == variable_map_.end()) {
+              auto it = variable_map.find(v.name);
+              if (it == variable_map.end()) {
                 throw CompileError("undeclared variable: " + v.name);
               }
-              return Var{it->second};
+              return Var{it->second.unique_name};
             },
             [&](const std::unique_ptr<Unary>& u) -> Exp {
               return Exp{std::make_unique<Unary>(
-                  Unary{u->op, resolve_exp(u->operand)})};
+                  Unary{u->op, resolve_exp(u->operand, variable_map)})};
             },
             [&](const std::unique_ptr<Binary>& b) -> Exp {
-              return Exp{std::make_unique<Binary>(Binary{
-                  b->op, resolve_exp(b->lhs), resolve_exp(b->rhs)})};
+              return Exp{std::make_unique<Binary>(
+                  Binary{b->op, resolve_exp(b->lhs, variable_map),
+                         resolve_exp(b->rhs, variable_map)})};
             },
             [&](const std::unique_ptr<Assignment>& a) -> Exp {
               if (!std::holds_alternative<Var>(a->lhs)) {
                 throw CompileError("invalid lvalue in assignment");
               }
-              return Exp{std::make_unique<Assignment>(Assignment{
-                  resolve_exp(a->lhs), resolve_exp(a->rhs)})};
+              return Exp{std::make_unique<Assignment>(
+                  Assignment{resolve_exp(a->lhs, variable_map),
+                             resolve_exp(a->rhs, variable_map)})};
             },
             [&](const std::unique_ptr<CompoundAssignment>& c) -> Exp {
               if (!std::holds_alternative<Var>(c->lhs)) {
                 throw CompileError("invalid lvalue in assignment");
               }
               return Exp{std::make_unique<CompoundAssignment>(
-                  CompoundAssignment{c->op, resolve_exp(c->lhs),
-                                     resolve_exp(c->rhs)})};
+                  CompoundAssignment{c->op, resolve_exp(c->lhs, variable_map),
+                                     resolve_exp(c->rhs, variable_map)})};
             },
             [&](const std::unique_ptr<Prefix>& p) -> Exp {
-              Exp operand = resolve_exp(p->operand);
+              Exp operand = resolve_exp(p->operand, variable_map);
               if (!std::holds_alternative<Var>(operand)) {
                 throw CompileError("invalid lvalue in increment/decrement");
               }
@@ -129,7 +151,7 @@ class VarResolver {
                   Prefix{p->op, std::move(operand)})};
             },
             [&](const std::unique_ptr<Postfix>& p) -> Exp {
-              Exp operand = resolve_exp(p->operand);
+              Exp operand = resolve_exp(p->operand, variable_map);
               if (!std::holds_alternative<Var>(operand)) {
                 throw CompileError("invalid lvalue in increment/decrement");
               }
@@ -137,9 +159,10 @@ class VarResolver {
                   Postfix{p->op, std::move(operand)})};
             },
             [&](const std::unique_ptr<Conditional>& c) -> Exp {
-              return Exp{std::make_unique<Conditional>(Conditional{
-                  resolve_exp(c->condition), resolve_exp(c->then_exp),
-                  resolve_exp(c->else_exp)})};
+              return Exp{std::make_unique<Conditional>(
+                  Conditional{resolve_exp(c->condition, variable_map),
+                              resolve_exp(c->then_exp, variable_map),
+                              resolve_exp(c->else_exp, variable_map)})};
             },
         },
         exp);

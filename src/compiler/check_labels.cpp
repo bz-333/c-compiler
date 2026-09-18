@@ -16,14 +16,7 @@ namespace {
 class LabelChecker {
  public:
   void check(const Program& program) {
-    for (const BlockItem& item : program.func.body.body) {
-      std::visit(
-          Overloaded{
-              [&](const Declaration&) {},
-              [&](const Stmt& stmt) { collect_statement(stmt); },
-          },
-          item);
-    }
+    collect_block(program.func.body);
     for (const std::string& target : gotos_) {
       if (labels_.count(target) == 0) {
         throw CompileError("undefined label: " + target);
@@ -34,6 +27,17 @@ class LabelChecker {
  private:
   std::set<std::string> labels_;
   std::vector<std::string> gotos_;
+
+  void collect_block(const Block& block) {
+    for (const BlockItem& item : block.body) {
+      std::visit(
+          Overloaded{
+              [&](const Declaration&) {},
+              [&](const Stmt& stmt) { collect_statement(stmt); },
+          },
+          item);
+    }
+  }
 
   void collect_statement(const Stmt& stmt) {
     std::visit(
@@ -55,9 +59,8 @@ class LabelChecker {
               labels_.insert(l->name);
               collect_statement(l->statement);
             },
-            [&](const std::unique_ptr<Compound>&) {
-              throw CompileError(
-                  "compound statements not yet supported by validate");
+            [&](const std::unique_ptr<Compound>& c) {
+              collect_block(c->block);
             },
         },
         stmt);

@@ -15,14 +15,7 @@ namespace {
 class IrGenerator {
  public:
   TackyProgram generate(const Program& program) {
-    for (const BlockItem& item : program.func.body.body) {
-      std::visit(
-          Overloaded{
-              [&](const Declaration& decl) { gen_declaration(decl); },
-              [&](const Stmt& stmt) { gen_statement(stmt); },
-          },
-          item);
-    }
+    gen_block(program.func.body);
     instructions_.push_back(TackyReturn{TackyConstant{0}});
     return TackyProgram{
         TackyFunction{program.func.name, std::move(instructions_)}};
@@ -31,6 +24,17 @@ class IrGenerator {
  private:
   int label_counter_ = 0;
   std::vector<TackyInstruction> instructions_;
+
+  void gen_block(const Block& block) {
+    for (const BlockItem& item : block.body) {
+      std::visit(
+          Overloaded{
+              [&](const Declaration& decl) { gen_declaration(decl); },
+              [&](const Stmt& stmt) { gen_statement(stmt); },
+          },
+          item);
+    }
+  }
 
   std::string make_temporary() { return make_unique_name("tmp"); }
 
@@ -240,9 +244,8 @@ class IrGenerator {
               instructions_.push_back(TackyLabel{l->name});
               gen_statement(l->statement);
             },
-            [&](const std::unique_ptr<Compound>&) {
-              throw CompileError(
-                  "compound statements not yet supported by irgen");
+            [&](const std::unique_ptr<Compound>& c) {
+              gen_block(c->block);
             },
             [&](const std::unique_ptr<If>& i) {
               TackyVal cond = gen_exp(i->condition);
