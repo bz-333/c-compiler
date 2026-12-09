@@ -71,7 +71,8 @@ std::string emit_operand(const Operand& operand) {
             return std::to_string(stack.offset) + "(%rbp)";
           },
           [](const Pseudo&) -> std::string {
-            throw CompileError("internal error: pseudo register survived to emission");
+            throw CompileError(
+                "internal error: pseudo register survived to emission");
           },
       },
       operand);
@@ -139,9 +140,7 @@ std::string emit_instruction(const Instruction& instruction) {
             return "    cmpl " + emit_operand(cmp.src) + ", " +
                    emit_operand(cmp.dst);
           },
-          [](const Jmp& jmp) {
-            return "    jmp .L" + jmp.target;
-          },
+          [](const Jmp& jmp) { return "    jmp .L" + jmp.target; },
           [](const JmpCC& jcc) {
             return "    j" + std::string(cond_suffix(jcc.code)) + " .L" +
                    jcc.target;

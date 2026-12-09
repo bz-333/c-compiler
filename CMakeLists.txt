@@ -48,6 +48,7 @@ add_library(compiler STATIC
     src/compiler/irgen.cpp
     src/compiler/resolve_vars.cpp
     src/compiler/check_labels.cpp
+    src/compiler/check_loops.cpp
     src/compiler/validate.cpp
     src/compiler/unique_names.cpp
     src/compiler/codegen.cpp

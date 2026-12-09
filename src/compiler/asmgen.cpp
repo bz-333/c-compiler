@@ -130,9 +130,7 @@ AssemblyFunction convert_tacky(const TackyProgram& program) {
               instructions.push_back(
                   Mov{convert_val(c.src), convert_val(c.dst)});
             },
-            [&](const TackyJump& j) {
-              instructions.push_back(Jmp{j.target});
-            },
+            [&](const TackyJump& j) { instructions.push_back(Jmp{j.target}); },
             [&](const TackyJumpIfZero& j) {
               instructions.push_back(Cmp{Imm{0}, convert_val(j.condition)});
               instructions.push_back(JmpCC{CondCode::E, j.target});
@@ -233,14 +231,12 @@ void fixup(std::vector<Instruction>& instructions, int stack_size) {
               } else if (binary.op == AsmBinaryOp::Mult &&
                          is_memory(binary.dst)) {
                 fixed.push_back(Mov{binary.dst, Reg::R11});
-                fixed.push_back(
-                    AsmBinary{binary.op, binary.src, Reg::R11});
+                fixed.push_back(AsmBinary{binary.op, binary.src, Reg::R11});
                 fixed.push_back(Mov{Reg::R11, binary.dst});
                 rewritten = true;
               } else if (is_memory(binary.src) && is_memory(binary.dst)) {
                 fixed.push_back(Mov{binary.src, Reg::R10});
-                fixed.push_back(
-                    AsmBinary{binary.op, Reg::R10, binary.dst});
+                fixed.push_back(AsmBinary{binary.op, Reg::R10, binary.dst});
                 rewritten = true;
               }
             },

@@ -66,12 +66,12 @@ struct TackyGreaterThan {};
 
 struct TackyGreaterEqual {};
 
-using TackyBinaryOp = std::variant<TackyAdd, TackySubtract, TackyMultiply,
-                                   TackyDivide, TackyRemainder, TackyBitAnd,
-                                   TackyBitOr, TackyBitXor, TackyLeftShift,
-                                   TackyRightShift, TackyEqual, TackyNotEqual,
-                                   TackyLessThan, TackyLessEqual,
-                                   TackyGreaterThan, TackyGreaterEqual>;
+using TackyBinaryOp =
+    std::variant<TackyAdd, TackySubtract, TackyMultiply, TackyDivide,
+                 TackyRemainder, TackyBitAnd, TackyBitOr, TackyBitXor,
+                 TackyLeftShift, TackyRightShift, TackyEqual, TackyNotEqual,
+                 TackyLessThan, TackyLessEqual, TackyGreaterThan,
+                 TackyGreaterEqual>;
 
 struct TackyBinary {
   TackyBinaryOp op;

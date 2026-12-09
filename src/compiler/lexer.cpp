@@ -37,6 +37,21 @@ Token::Kind keyword_kind(const std::string& word) {
   if (word == "goto") {
     return Token::Kind::Keyword_Goto;
   }
+  if (word == "for") {
+    return Token::Kind::Keyword_For;
+  }
+  if (word == "while") {
+    return Token::Kind::Keyword_While;
+  }
+  if (word == "do") {
+    return Token::Kind::Keyword_Do;
+  }
+  if (word == "break") {
+    return Token::Kind::Keyword_Break;
+  }
+  if (word == "continue") {
+    return Token::Kind::Keyword_Continue;
+  }
   return Token::Kind::Identifier;
 }
 
@@ -76,7 +91,8 @@ std::vector<Token> lex(const std::string& source) {
         ++i;
       }
       if (i < source.size() && is_ident_char(source[i])) {
-        throw CompileError("invalid constant: " + source.substr(start, i - start + 1));
+        throw CompileError("invalid constant: " +
+                           source.substr(start, i - start + 1));
       }
       std::string digits = source.substr(start, i - start);
       tokens.push_back({Token::Kind::Constant, "", std::stoi(digits)});

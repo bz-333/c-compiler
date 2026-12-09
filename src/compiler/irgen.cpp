@@ -1,5 +1,6 @@
 #include "compiler/irgen.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <variant>
@@ -11,6 +12,11 @@
 namespace compiler {
 
 namespace {
+
+struct LabelContext {
+  std::string break_label;
+  std::optional<std::string> continue_label;
+};
 
 class IrGenerator {
  public:
@@ -24,22 +30,22 @@ class IrGenerator {
  private:
   int label_counter_ = 0;
   std::vector<TackyInstruction> instructions_;
+  std::vector<LabelContext> context_stack_;
 
   void gen_block(const Block& block) {
     for (const BlockItem& item : block.body) {
-      std::visit(
-          Overloaded{
-              [&](const Declaration& decl) { gen_declaration(decl); },
-              [&](const Stmt& stmt) { gen_statement(stmt); },
-          },
-          item);
+      std::visit(Overloaded{
+                     [&](const Declaration& decl) { gen_declaration(decl); },
+                     [&](const Stmt& stmt) { gen_statement(stmt); },
+                 },
+                 item);
     }
   }
 
   std::string make_temporary() { return make_unique_name("tmp"); }
 
   std::string generate_label(const std::string& prefix) {
-    return prefix + std::to_string(label_counter_++);
+    return prefix + "." + std::to_string(label_counter_++);
   }
 
   static TackyUnaryOp gen_op(const UnaryOp& op) {
@@ -70,10 +76,14 @@ class IrGenerator {
             [](const BitOr&) -> TackyBinaryOp { return TackyBitOr{}; },
             [](const BitXor&) -> TackyBinaryOp { return TackyBitXor{}; },
             [](const LeftShift&) -> TackyBinaryOp { return TackyLeftShift{}; },
-            [](const RightShift&) -> TackyBinaryOp { return TackyRightShift{}; },
+            [](const RightShift&) -> TackyBinaryOp {
+              return TackyRightShift{};
+            },
             [](const LessThan&) -> TackyBinaryOp { return TackyLessThan{}; },
             [](const LessEqual&) -> TackyBinaryOp { return TackyLessEqual{}; },
-            [](const GreaterThan&) -> TackyBinaryOp { return TackyGreaterThan{}; },
+            [](const GreaterThan&) -> TackyBinaryOp {
+              return TackyGreaterThan{};
+            },
             [](const GreaterEqual&) -> TackyBinaryOp {
               return TackyGreaterEqual{};
             },
@@ -125,8 +135,7 @@ class IrGenerator {
                     "internal error: invalid lvalue reached irgen");
               }
               TackyVal result = gen_exp(a->rhs);
-              instructions_.push_back(
-                  TackyCopy{result, TackyVar{lhs->name}});
+              instructions_.push_back(TackyCopy{result, TackyVar{lhs->name}});
               return TackyVar{lhs->name};
             },
             [&](const std::unique_ptr<CompoundAssignment>& c) -> TackyVal {
@@ -151,8 +160,8 @@ class IrGenerator {
               }
               TackyVar v{operand->name};
               TackyVar tmp{make_temporary()};
-              instructions_.push_back(TackyBinary{
-                  increment_binop(p->op), v, TackyConstant{1}, tmp});
+              instructions_.push_back(TackyBinary{increment_binop(p->op), v,
+                                                  TackyConstant{1}, tmp});
               instructions_.push_back(TackyCopy{tmp, v});
               return v;
             },
@@ -166,8 +175,8 @@ class IrGenerator {
               TackyVar old{make_temporary()};
               TackyVar tmp{make_temporary()};
               instructions_.push_back(TackyCopy{v, old});
-              instructions_.push_back(TackyBinary{
-                  increment_binop(p->op), v, TackyConstant{1}, tmp});
+              instructions_.push_back(TackyBinary{increment_binop(p->op), v,
+                                                  TackyConstant{1}, tmp});
               instructions_.push_back(TackyCopy{tmp, v});
               return old;
             },
@@ -228,6 +237,34 @@ class IrGenerator {
     }
   }
 
+  void gen_init(const ForInit& init) {
+    std::visit(
+        Overloaded{[&](const InitDecl& d) { gen_declaration(d.declaration); },
+                   [&](const InitExp& e) {
+                     if (e.exp) {
+                       gen_exp(*e.exp);
+                     }
+                   }},
+        init);
+  }
+
+  std::string current_break_label() const {
+    if (context_stack_.empty()) {
+      throw CompileError("internal error: break outside of loop");
+    }
+    return context_stack_.back().break_label;
+  }
+
+  std::string current_continue_label() const {
+    auto it =
+        std::find_if(context_stack_.rbegin(), context_stack_.rend(),
+                     [](const LabelContext& c) { return c.continue_label; });
+    if (it == context_stack_.rend()) {
+      throw CompileError("internal error: continue outside of loop");
+    }
+    return *it->continue_label;
+  }
+
   void gen_statement(const Stmt& stmt) {
     std::visit(
         Overloaded{
@@ -237,15 +274,71 @@ class IrGenerator {
             },
             [&](const Expression& e) { gen_exp(e.exp); },
             [&](const Null&) {},
-            [&](const Goto& g) {
-              instructions_.push_back(TackyJump{g.name});
-            },
+            [&](const Goto& g) { instructions_.push_back(TackyJump{g.name}); },
             [&](const std::unique_ptr<Labeled>& l) {
               instructions_.push_back(TackyLabel{l->name});
               gen_statement(l->statement);
             },
-            [&](const std::unique_ptr<Compound>& c) {
-              gen_block(c->block);
+            [&](const std::unique_ptr<Compound>& c) { gen_block(c->block); },
+            [&](const Break&) {
+              instructions_.push_back(TackyJump{current_break_label()});
+            },
+            [&](const Continue&) {
+              instructions_.push_back(TackyJump{current_continue_label()});
+            },
+            [&](const std::unique_ptr<While>& w) {
+              std::string continue_label = generate_label("continue");
+              std::string break_label = generate_label("break");
+              context_stack_.push_back(
+                  LabelContext{break_label, continue_label});
+
+              instructions_.push_back(TackyLabel{continue_label});
+              TackyVal cond = gen_exp(w->condition);
+              instructions_.push_back(TackyJumpIfZero{cond, break_label});
+              gen_statement(w->body);
+              instructions_.push_back(TackyJump{continue_label});
+              instructions_.push_back(TackyLabel{break_label});
+
+              context_stack_.pop_back();
+            },
+            [&](const std::unique_ptr<DoWhile>& d) {
+              std::string start_label = generate_label("start");
+              std::string continue_label = generate_label("continue");
+              std::string break_label = generate_label("break");
+              context_stack_.push_back(
+                  LabelContext{break_label, continue_label});
+
+              instructions_.push_back(TackyLabel{start_label});
+              gen_statement(d->body);
+              instructions_.push_back(TackyLabel{continue_label});
+              TackyVal cond = gen_exp(d->condition);
+              instructions_.push_back(TackyJumpIfNotZero{cond, start_label});
+              instructions_.push_back(TackyLabel{break_label});
+
+              context_stack_.pop_back();
+            },
+            [&](const std::unique_ptr<For>& f) {
+              std::string start_label = generate_label("start");
+              std::string continue_label = generate_label("continue");
+              std::string break_label = generate_label("break");
+              context_stack_.push_back(
+                  LabelContext{break_label, continue_label});
+
+              gen_init(f->init);
+              instructions_.push_back(TackyLabel{start_label});
+              if (f->condition) {
+                TackyVal cond = gen_exp(*f->condition);
+                instructions_.push_back(TackyJumpIfZero{cond, break_label});
+              }
+              gen_statement(f->body);
+              instructions_.push_back(TackyLabel{continue_label});
+              if (f->post) {
+                gen_exp(*f->post);
+              }
+              instructions_.push_back(TackyJump{start_label});
+              instructions_.push_back(TackyLabel{break_label});
+
+              context_stack_.pop_back();
             },
             [&](const std::unique_ptr<If>& i) {
               TackyVal cond = gen_exp(i->condition);

@@ -26,6 +26,16 @@ const char* kind_name(Token::Kind kind) {
       return "'else'";
     case Token::Kind::Keyword_Goto:
       return "'goto'";
+    case Token::Kind::Keyword_For:
+      return "'for'";
+    case Token::Kind::Keyword_While:
+      return "'while'";
+    case Token::Kind::Keyword_Do:
+      return "'do'";
+    case Token::Kind::Keyword_Break:
+      return "'break'";
+    case Token::Kind::Keyword_Continue:
+      return "'continue'";
     case Token::Kind::Identifier:
       return "identifier";
     case Token::Kind::Constant:
@@ -143,8 +153,8 @@ class Parser {
   const Token& expect(Token::Kind kind) {
     const Token& token = peek();
     if (token.kind != kind) {
-      throw CompileError("expected " + std::string(kind_name(kind)) +
-                         ", got " + describe(token));
+      throw CompileError("expected " + std::string(kind_name(kind)) + ", got " +
+                         describe(token));
     }
     return advance();
   }
@@ -219,25 +229,83 @@ class Parser {
       expect(Token::Kind::Semicolon);
       return Goto{name};
     }
+    if (peek().kind == Token::Kind::Keyword_Break) {
+      advance();
+      expect(Token::Kind::Semicolon);
+      return Break{};
+    }
+    if (peek().kind == Token::Kind::Keyword_Continue) {
+      advance();
+      expect(Token::Kind::Semicolon);
+      return Continue{};
+    }
+    if (peek().kind == Token::Kind::Keyword_While) {
+      advance();
+      expect(Token::Kind::OpenParen);
+      Exp condition = parse_exp();
+      expect(Token::Kind::CloseParen);
+      Stmt body = parse_statement();
+      return Stmt{std::make_unique<While>(
+          While{std::move(condition), std::move(body)})};
+    }
+    if (peek().kind == Token::Kind::Keyword_Do) {
+      advance();
+      Stmt body = parse_statement();
+      expect(Token::Kind::Keyword_While);
+      expect(Token::Kind::OpenParen);
+      Exp condition = parse_exp();
+      expect(Token::Kind::CloseParen);
+      expect(Token::Kind::Semicolon);
+      return Stmt{std::make_unique<DoWhile>(
+          DoWhile{std::move(body), std::move(condition)})};
+    }
+    if (peek().kind == Token::Kind::Keyword_For) {
+      advance();
+      expect(Token::Kind::OpenParen);
+      ForInit init = parse_for_init();
+      std::optional<Exp> condition = parse_optional_exp(Token::Kind::Semicolon);
+      expect(Token::Kind::Semicolon);
+      std::optional<Exp> post = parse_optional_exp(Token::Kind::CloseParen);
+      expect(Token::Kind::CloseParen);
+      Stmt body = parse_statement();
+      return Stmt{
+          std::make_unique<For>(For{std::move(init), std::move(condition),
+                                    std::move(post), std::move(body)})};
+    }
     if (peek().kind == Token::Kind::Identifier &&
         peek_next().kind == Token::Kind::Colon) {
       std::string name = advance().identifier;
       advance();
       Stmt statement = parse_statement();
-      return Stmt{std::make_unique<Labeled>(
-          Labeled{name, std::move(statement)})};
-    }
-    if (peek().kind == Token::Kind::Semicolon) {
-      advance();
-      return Null{};
+      return Stmt{
+          std::make_unique<Labeled>(Labeled{name, std::move(statement)})};
     }
     if (peek().kind == Token::Kind::OpenBrace) {
       Block block = parse_block();
       return Stmt{std::make_unique<Compound>(Compound{std::move(block)})};
     }
-    Exp exp = parse_exp();
+    std::optional<Exp> exp = parse_optional_exp(Token::Kind::Semicolon);
     expect(Token::Kind::Semicolon);
-    return Expression{std::move(exp)};
+    if (!exp) {
+      return Null{};
+    }
+    return Expression{std::move(*exp)};
+  }
+
+  ForInit parse_for_init() {
+    if (peek().kind == Token::Kind::Keyword_Int) {
+      return InitDecl{parse_declaration()};
+    }
+    std::optional<Exp> exp = parse_optional_exp(Token::Kind::Semicolon);
+    expect(Token::Kind::Semicolon);
+    return InitExp{std::move(exp)};
+  }
+
+  std::optional<Exp> parse_optional_exp(Token::Kind terminator) {
+    if (peek().kind == terminator) {
+      return std::nullopt;
+    }
+    return parse_exp();
   }
 
   Exp parse_exp(int min_prec = 0) {
@@ -254,21 +322,21 @@ class Parser {
           left = Exp{std::make_unique<Assignment>(
               Assignment{std::move(left), std::move(right)})};
         } else {
-          left = Exp{std::make_unique<CompoundAssignment>(
-              CompoundAssignment{compound_binop(kind), std::move(left),
-                                 std::move(right)})};
+          left = Exp{std::make_unique<CompoundAssignment>(CompoundAssignment{
+              compound_binop(kind), std::move(left), std::move(right)})};
         }
       } else if (kind == Token::Kind::Question) {
         advance();
         Exp middle = parse_exp(0);
         expect(Token::Kind::Colon);
         Exp right = parse_exp(precedence(kind));
-        left = Exp{std::make_unique<Conditional>(Conditional{
-            std::move(left), std::move(middle), std::move(right)})};
+        left = Exp{std::make_unique<Conditional>(
+            Conditional{std::move(left), std::move(middle), std::move(right)})};
       } else {
         BinaryOp op = parse_binop();
         Exp right = parse_exp(precedence(kind) + 1);
-        left = Exp{std::make_unique<Binary>(Binary{op, std::move(left), std::move(right)})};
+        left = Exp{std::make_unique<Binary>(
+            Binary{op, std::move(left), std::move(right)})};
       }
     }
     return left;
@@ -286,8 +354,9 @@ class Parser {
       advance();
       result = parse_exp(0);
       expect(Token::Kind::CloseParen);
-    } else if (token.kind == Token::Kind::Minus || token.kind == Token::Kind::Tilde ||
-             token.kind == Token::Kind::Not) {
+    } else if (token.kind == Token::Kind::Minus ||
+               token.kind == Token::Kind::Tilde ||
+               token.kind == Token::Kind::Not) {
       UnaryOp op = parse_unary_op();
       Exp operand = parse_factor();
       return Exp{std::make_unique<Unary>(Unary{op, std::move(operand)})};
@@ -400,7 +469,8 @@ class Parser {
            kind == Token::Kind::Pipe || kind == Token::Kind::Caret ||
            kind == Token::Kind::LeftShift || kind == Token::Kind::RightShift ||
            kind == Token::Kind::Less || kind == Token::Kind::Greater ||
-           kind == Token::Kind::LessEqual || kind == Token::Kind::GreaterEqual ||
+           kind == Token::Kind::LessEqual ||
+           kind == Token::Kind::GreaterEqual ||
            kind == Token::Kind::DoubleEquals ||
            kind == Token::Kind::NotEquals ||
            kind == Token::Kind::DoubleAmpersand ||

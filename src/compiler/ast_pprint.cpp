@@ -130,81 +130,147 @@ void print_exp(const Exp& exp, std::ostream& os) {
 
 void print_block(const Block& block, std::ostream& os, int depth);
 
+void print_for_init(const ForInit& init, std::ostream& os, int depth);
+
 void print_stmt(const Stmt& stmt, std::ostream& os, int depth) {
-  std::visit(
-      Overloaded{
-          [&](const Return& r) {
-            indent(os, depth);
-            os << "Return(\n";
-            indent(os, depth + 1);
-            print_exp(r.exp, os);
-            os << '\n';
-            indent(os, depth);
-            os << ')';
-          },
-          [&](const Expression& e) {
-            indent(os, depth);
-            os << "Expression(\n";
-            indent(os, depth + 1);
-            print_exp(e.exp, os);
-            os << '\n';
-            indent(os, depth);
-            os << ')';
-          },
-          [&](const Null&) {
-            indent(os, depth);
-            os << "Null";
-          },
-          [&](const Goto& g) {
-            indent(os, depth);
-            os << "Goto(\"" << g.name << "\")";
-          },
-          [&](const std::unique_ptr<Labeled>& l) {
-            indent(os, depth);
-            os << "Labeled(\n";
-            indent(os, depth + 1);
-            os << "name=\"" << l->name << "\",\n";
-            indent(os, depth + 1);
-            os << "statement=\n";
-            print_stmt(l->statement, os, depth + 2);
-            os << '\n';
-            indent(os, depth);
-            os << ')';
-          },
-          [&](const std::unique_ptr<If>& i) {
-            indent(os, depth);
-            os << "If(\n";
-            indent(os, depth + 1);
-            os << "condition=";
-            print_exp(i->condition, os);
-            os << ",\n";
-            indent(os, depth + 1);
-            os << "then=\n";
-            print_stmt(i->then, os, depth + 2);
-            os << ",\n";
-            indent(os, depth + 1);
-            os << "else=";
-            if (i->else_) {
-              os << '\n';
-              print_stmt(*i->else_, os, depth + 2);
-            } else {
-              os << "(none)";
-            }
-            os << '\n';
-            indent(os, depth);
-            os << ')';
-          },
-          [&](const std::unique_ptr<Compound>& c) {
-            indent(os, depth);
-            os << "Compound(\n";
-            indent(os, depth + 1);
-            os << "block=";
-            print_block(c->block, os, depth + 1);
-            os << '\n';
-            indent(os, depth);
-            os << ')';
-          }},
-      stmt);
+  std::visit(Overloaded{[&](const Return& r) {
+                          indent(os, depth);
+                          os << "Return(\n";
+                          indent(os, depth + 1);
+                          print_exp(r.exp, os);
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        },
+                        [&](const Expression& e) {
+                          indent(os, depth);
+                          os << "Expression(\n";
+                          indent(os, depth + 1);
+                          print_exp(e.exp, os);
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        },
+                        [&](const Null&) {
+                          indent(os, depth);
+                          os << "Null";
+                        },
+                        [&](const Goto& g) {
+                          indent(os, depth);
+                          os << "Goto(\"" << g.name << "\")";
+                        },
+                        [&](const std::unique_ptr<Labeled>& l) {
+                          indent(os, depth);
+                          os << "Labeled(\n";
+                          indent(os, depth + 1);
+                          os << "name=\"" << l->name << "\",\n";
+                          indent(os, depth + 1);
+                          os << "statement=\n";
+                          print_stmt(l->statement, os, depth + 2);
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        },
+                        [&](const std::unique_ptr<If>& i) {
+                          indent(os, depth);
+                          os << "If(\n";
+                          indent(os, depth + 1);
+                          os << "condition=";
+                          print_exp(i->condition, os);
+                          os << ",\n";
+                          indent(os, depth + 1);
+                          os << "then=\n";
+                          print_stmt(i->then, os, depth + 2);
+                          os << ",\n";
+                          indent(os, depth + 1);
+                          os << "else=";
+                          if (i->else_) {
+                            os << '\n';
+                            print_stmt(*i->else_, os, depth + 2);
+                          } else {
+                            os << "(none)";
+                          }
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        },
+                        [&](const std::unique_ptr<Compound>& c) {
+                          indent(os, depth);
+                          os << "Compound(\n";
+                          indent(os, depth + 1);
+                          os << "block=";
+                          print_block(c->block, os, depth + 1);
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        },
+                        [&](const Break&) {
+                          indent(os, depth);
+                          os << "Break";
+                        },
+                        [&](const Continue&) {
+                          indent(os, depth);
+                          os << "Continue";
+                        },
+                        [&](const std::unique_ptr<While>& w) {
+                          indent(os, depth);
+                          os << "While(\n";
+                          indent(os, depth + 1);
+                          os << "condition=";
+                          print_exp(w->condition, os);
+                          os << ",\n";
+                          indent(os, depth + 1);
+                          os << "body=\n";
+                          print_stmt(w->body, os, depth + 2);
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        },
+                        [&](const std::unique_ptr<DoWhile>& d) {
+                          indent(os, depth);
+                          os << "DoWhile(\n";
+                          indent(os, depth + 1);
+                          os << "body=\n";
+                          print_stmt(d->body, os, depth + 2);
+                          os << ",\n";
+                          indent(os, depth + 1);
+                          os << "condition=";
+                          print_exp(d->condition, os);
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        },
+                        [&](const std::unique_ptr<For>& f) {
+                          indent(os, depth);
+                          os << "For(\n";
+                          indent(os, depth + 1);
+                          os << "init=";
+                          print_for_init(f->init, os, depth + 1);
+                          os << ",\n";
+                          indent(os, depth + 1);
+                          os << "condition=";
+                          if (f->condition) {
+                            print_exp(*f->condition, os);
+                          } else {
+                            os << "(none)";
+                          }
+                          os << ",\n";
+                          indent(os, depth + 1);
+                          os << "post=";
+                          if (f->post) {
+                            print_exp(*f->post, os);
+                          } else {
+                            os << "(none)";
+                          }
+                          os << ",\n";
+                          indent(os, depth + 1);
+                          os << "body=\n";
+                          print_stmt(f->body, os, depth + 2);
+                          os << '\n';
+                          indent(os, depth);
+                          os << ')';
+                        }},
+             stmt);
 }
 
 void print_declaration(const Declaration& decl, std::ostream& os, int depth) {
@@ -224,14 +290,35 @@ void print_declaration(const Declaration& decl, std::ostream& os, int depth) {
   os << ')';
 }
 
-void print_block_item(const BlockItem& item, std::ostream& os, int depth) {
+void print_for_init(const ForInit& init, std::ostream& os, int depth) {
   std::visit(Overloaded{
-                 [&](const Stmt& stmt) { print_stmt(stmt, os, depth); },
-                 [&](const Declaration& decl) {
-                   print_declaration(decl, os, depth);
+                 [&](const InitDecl& d) {
+                   os << "InitDecl(\n";
+                   print_declaration(d.declaration, os, depth + 1);
+                   os << '\n';
+                   indent(os, depth);
+                   os << ')';
+                 },
+                 [&](const InitExp& e) {
+                   os << "InitExp(";
+                   if (e.exp) {
+                     print_exp(*e.exp, os);
+                   } else {
+                     os << "(none)";
+                   }
+                   os << ')';
                  },
              },
-             item);
+             init);
+}
+
+void print_block_item(const BlockItem& item, std::ostream& os, int depth) {
+  std::visit(
+      Overloaded{
+          [&](const Stmt& stmt) { print_stmt(stmt, os, depth); },
+          [&](const Declaration& decl) { print_declaration(decl, os, depth); },
+      },
+      item);
 }
 
 void print_block(const Block& block, std::ostream& os, int depth) {

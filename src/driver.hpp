@@ -37,7 +37,8 @@ class Driver {
                   std::vector<std::string>& objects);
   int preprocess(const std::string& input, const std::string& output) const;
   int assemble(const std::string& input, const std::string& output) const;
-  int link(const std::vector<std::string>& objects, const std::string& output) const;
+  int link(const std::vector<std::string>& objects,
+           const std::string& output) const;
   int run_command(const std::string& command) const;
   std::string temp_path(const std::string& base, const std::string& ext);
   static void print_usage(const char* program);

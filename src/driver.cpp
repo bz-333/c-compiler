@@ -10,12 +10,12 @@
 #include <sstream>
 #include <string>
 
+#include "compiler/ast_pprint.hpp"
 #include "compiler/codegen.hpp"
 #include "compiler/compiler.hpp"
 #include "compiler/irgen.hpp"
 #include "compiler/lexer.hpp"
 #include "compiler/parser.hpp"
-#include "compiler/ast_pprint.hpp"
 #include "compiler/tacky.hpp"
 #include "compiler/tacky_pprint.hpp"
 #include "compiler/validate.hpp"
@@ -210,7 +210,8 @@ int Driver::compile_one(const Options& opts, const std::string& input,
 
     std::string obj_file;
     if (opts.stop_at_object) {
-      obj_file = opts.output.empty() ? replace_extension(input, ".o") : opts.output;
+      obj_file =
+          opts.output.empty() ? replace_extension(input, ".o") : opts.output;
     } else {
       obj_file = temp_path(base_name(input), ".o");
     }
@@ -232,11 +233,13 @@ int Driver::compile_one(const Options& opts, const std::string& input,
   }
 }
 
-int Driver::preprocess(const std::string& input, const std::string& output) const {
+int Driver::preprocess(const std::string& input,
+                       const std::string& output) const {
   return run_command("gcc -E -P " + quote(input) + " -o " + quote(output));
 }
 
-int Driver::assemble(const std::string& input, const std::string& output) const {
+int Driver::assemble(const std::string& input,
+                     const std::string& output) const {
   return run_command("as " + quote(input) + " -o " + quote(output));
 }
 
@@ -281,7 +284,8 @@ void Driver::print_usage(const char* program) {
             << "  --lex       Run the lexer only; produce no output\n"
             << "  --parse     Run the lexer and parser; produce no output\n"
             << "  --validate  Run semantic analysis; produce no output\n"
-            << "  --codegen   Run all stages up to code generation; produce no output\n"
+            << "  --codegen   Run all stages up to code generation; produce no "
+               "output\n"
             << "  --pprint    Parse and print the AST\n"
             << "  --tacky     Generate TACKY IR; produce no output\n"
             << "  --tacky-pprint  Generate and print TACKY IR\n"

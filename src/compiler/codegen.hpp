@@ -106,8 +106,8 @@ struct AllocateStack {
   int num_bytes;
 };
 
-using Instruction = std::variant<Mov, AsmUnary, AsmBinary, Cmp, Idiv, Cdq,
-                                 Jmp, JmpCC, SetCC, Label, Ret, AllocateStack>;
+using Instruction = std::variant<Mov, AsmUnary, AsmBinary, Cmp, Idiv, Cdq, Jmp,
+                                 JmpCC, SetCC, Label, Ret, AllocateStack>;
 
 struct AssemblyFunction {
   std::string name;

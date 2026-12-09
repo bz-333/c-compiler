@@ -22,6 +22,13 @@ struct MapEntry {
 
 using VariableMap = std::map<std::string, MapEntry>;
 
+VariableMap make_nested_scope(VariableMap variable_map) {
+  for (auto& entry : variable_map) {
+    entry.second.from_current_block = false;
+  }
+  return variable_map;
+}
+
 class VarResolver {
  public:
   Program resolve(const Program& program) {
@@ -39,17 +46,17 @@ class VarResolver {
     return Block{std::move(body)};
   }
 
-  BlockItem resolve_block_item(const BlockItem& item, VariableMap& variable_map) {
-    return std::visit(
-        Overloaded{
-            [&](const Declaration& d) -> BlockItem {
-              return resolve_declaration(d, variable_map);
-            },
-            [&](const Stmt& s) -> BlockItem {
-              return resolve_statement(s, variable_map);
-            },
-        },
-        item);
+  BlockItem resolve_block_item(const BlockItem& item,
+                               VariableMap& variable_map) {
+    return std::visit(Overloaded{
+                          [&](const Declaration& d) -> BlockItem {
+                            return resolve_declaration(d, variable_map);
+                          },
+                          [&](const Stmt& s) -> BlockItem {
+                            return resolve_statement(s, variable_map);
+                          },
+                      },
+                      item);
   }
 
   Declaration resolve_declaration(const Declaration& decl,
@@ -83,13 +90,36 @@ class VarResolver {
                   l->name, resolve_statement(l->statement, variable_map)})};
             },
             [&](const std::unique_ptr<Compound>& c) -> Stmt {
-              VariableMap inner_map = variable_map;
-              for (auto& entry : inner_map) {
-                entry.second.from_current_block = false;
-              }
+              VariableMap inner_map = make_nested_scope(variable_map);
               Block block = resolve_block(c->block, inner_map);
               return Stmt{
                   std::make_unique<Compound>(Compound{std::move(block)})};
+            },
+            [&](const Break&) -> Stmt { return Break{}; },
+            [&](const Continue&) -> Stmt { return Continue{}; },
+            [&](const std::unique_ptr<While>& w) -> Stmt {
+              Exp condition = resolve_exp(w->condition, variable_map);
+              Stmt body = resolve_statement(w->body, variable_map);
+              return Stmt{std::make_unique<While>(
+                  While{std::move(condition), std::move(body)})};
+            },
+            [&](const std::unique_ptr<DoWhile>& d) -> Stmt {
+              Stmt body = resolve_statement(d->body, variable_map);
+              Exp condition = resolve_exp(d->condition, variable_map);
+              return Stmt{std::make_unique<DoWhile>(
+                  DoWhile{std::move(body), std::move(condition)})};
+            },
+            [&](const std::unique_ptr<For>& f) -> Stmt {
+              VariableMap inner_map = make_nested_scope(variable_map);
+              ForInit init = resolve_for_init(f->init, inner_map);
+              std::optional<Exp> condition =
+                  resolve_optional_exp(f->condition, inner_map);
+              std::optional<Exp> post =
+                  resolve_optional_exp(f->post, inner_map);
+              Stmt body = resolve_statement(f->body, inner_map);
+              return Stmt{std::make_unique<For>(
+                  For{std::move(init), std::move(condition), std::move(post),
+                      std::move(body)})};
             },
             [&](const std::unique_ptr<If>& i) -> Stmt {
               Exp condition = resolve_exp(i->condition, variable_map);
@@ -98,12 +128,24 @@ class VarResolver {
               if (i->else_) {
                 else_stmt = resolve_statement(*i->else_, variable_map);
               }
-              return Stmt{std::make_unique<If>(If{std::move(condition),
-                                                  std::move(then),
-                                                  std::move(else_stmt)})};
+              return Stmt{
+                  std::make_unique<If>(If{std::move(condition), std::move(then),
+                                          std::move(else_stmt)})};
             },
         },
         stmt);
+  }
+
+  ForInit resolve_for_init(const ForInit& init, VariableMap& variable_map) {
+    return std::visit(
+        Overloaded{[&](const InitDecl& d) -> ForInit {
+                     return InitDecl{
+                         resolve_declaration(d.declaration, variable_map)};
+                   },
+                   [&](const InitExp& e) -> ForInit {
+                     return InitExp{resolve_optional_exp(e.exp, variable_map)};
+                   }},
+        init);
   }
 
   Exp resolve_exp(const Exp& exp, VariableMap& variable_map) {
@@ -147,8 +189,8 @@ class VarResolver {
               if (!std::holds_alternative<Var>(operand)) {
                 throw CompileError("invalid lvalue in increment/decrement");
               }
-              return Exp{std::make_unique<Prefix>(
-                  Prefix{p->op, std::move(operand)})};
+              return Exp{
+                  std::make_unique<Prefix>(Prefix{p->op, std::move(operand)})};
             },
             [&](const std::unique_ptr<Postfix>& p) -> Exp {
               Exp operand = resolve_exp(p->operand, variable_map);
@@ -167,12 +209,19 @@ class VarResolver {
         },
         exp);
   }
+
+  std::optional<Exp> resolve_optional_exp(
+      const std::optional<Exp>& optional_exp, VariableMap& variable_map) {
+    std::optional<Exp> resolved;
+    if (optional_exp) {
+      resolved = resolve_exp(*optional_exp, variable_map);
+    }
+    return resolved;
+  }
 };
 
 }  // namespace
 
-Program resolve_vars(Program program) {
-  return VarResolver().resolve(program);
-}
+Program resolve_vars(Program program) { return VarResolver().resolve(program); }
 
 }  // namespace compiler

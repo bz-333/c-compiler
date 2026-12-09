@@ -30,12 +30,11 @@ class LabelChecker {
 
   void collect_block(const Block& block) {
     for (const BlockItem& item : block.body) {
-      std::visit(
-          Overloaded{
-              [&](const Declaration&) {},
-              [&](const Stmt& stmt) { collect_statement(stmt); },
-          },
-          item);
+      std::visit(Overloaded{
+                     [&](const Declaration&) {},
+                     [&](const Stmt& stmt) { collect_statement(stmt); },
+                 },
+                 item);
     }
   }
 
@@ -62,6 +61,15 @@ class LabelChecker {
             [&](const std::unique_ptr<Compound>& c) {
               collect_block(c->block);
             },
+            [&](const Break&) {},
+            [&](const Continue&) {},
+            [&](const std::unique_ptr<While>& w) {
+              collect_statement(w->body);
+            },
+            [&](const std::unique_ptr<DoWhile>& d) {
+              collect_statement(d->body);
+            },
+            [&](const std::unique_ptr<For>& f) { collect_statement(f->body); },
         },
         stmt);
   }

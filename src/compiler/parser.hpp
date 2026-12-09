@@ -89,11 +89,11 @@ using PrefixOp = std::variant<Increment, Decrement>;
 
 using PostfixOp = std::variant<Increment, Decrement>;
 
-using Exp = std::variant<Constant, Var, std::unique_ptr<Unary>,
-                         std::unique_ptr<Binary>, std::unique_ptr<Assignment>,
-                         std::unique_ptr<CompoundAssignment>,
-                         std::unique_ptr<Prefix>, std::unique_ptr<Postfix>,
-                         std::unique_ptr<Conditional>>;
+using Exp =
+    std::variant<Constant, Var, std::unique_ptr<Unary>, std::unique_ptr<Binary>,
+                 std::unique_ptr<Assignment>,
+                 std::unique_ptr<CompoundAssignment>, std::unique_ptr<Prefix>,
+                 std::unique_ptr<Postfix>, std::unique_ptr<Conditional>>;
 
 struct Unary {
   UnaryOp op;
@@ -147,15 +147,26 @@ struct Goto {
   std::string name;
 };
 
+struct Break {};
+
+struct Continue {};
+
 struct Labeled;
 
 struct If;
 
 struct Compound;
 
+struct While;
+
+struct DoWhile;
+
+struct For;
+
 using Stmt = std::variant<Return, Expression, Null, std::unique_ptr<If>, Goto,
-                          std::unique_ptr<Labeled>,
-                          std::unique_ptr<Compound>>;
+                          std::unique_ptr<Labeled>, std::unique_ptr<Compound>,
+                          Break, Continue, std::unique_ptr<While>,
+                          std::unique_ptr<DoWhile>, std::unique_ptr<For>>;
 
 struct Labeled {
   std::string name;
@@ -171,6 +182,33 @@ struct If {
 struct Declaration {
   std::string name;
   std::optional<Exp> init;
+};
+
+struct InitDecl {
+  Declaration declaration;
+};
+
+struct InitExp {
+  std::optional<Exp> exp;
+};
+
+using ForInit = std::variant<InitDecl, InitExp>;
+
+struct While {
+  Exp condition;
+  Stmt body;
+};
+
+struct DoWhile {
+  Stmt body;
+  Exp condition;
+};
+
+struct For {
+  ForInit init;
+  std::optional<Exp> condition;
+  std::optional<Exp> post;
+  Stmt body;
 };
 
 using BlockItem = std::variant<Stmt, Declaration>;
